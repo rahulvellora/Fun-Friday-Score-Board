@@ -120,14 +120,14 @@
                     <span class="text-gray-300">LIVE</span>
                 </div>
                 <span class="text-gray-400">•</span>
-                <span class="text-gray-300" x-text="`${Object.keys(state.teams).length} Teams`"></span>
+                <span class="text-gray-300" x-text="`${state.leaderboard.length} Teams`"></span>
                 <span class="text-gray-400">•</span>
                 <span class="text-gray-300" x-text="`${Object.keys(state.events).length} Events`"></span>
             </div>
         </div>
 
         <!-- Main Content -->
-        <div x-show="Object.keys(state.teams).length > 0" class="space-y-8">
+        <div x-show="state.leaderboard.length > 0" class="space-y-8">
             
             <!-- Leaderboard -->
             <div class="grid gap-6">
@@ -175,7 +175,7 @@
                             
                             <!-- Score Display -->
                             <div class="text-right">
-                                <div class="text-5xl md:text-6xl font-black neon-glow" 
+                                <div class="text-5xl md:text-6xl font-black" 
                                      :style="`color: ${item.team.color}`"
                                      x-text="item.total_score"
                                      x-transition:enter="transition ease-out duration-500"
@@ -203,7 +203,7 @@
         </div>
 
         <!-- Empty State -->
-        <div x-show="Object.keys(state.teams).length === 0" 
+        <div x-show="state.leaderboard.length === 0" 
              class="text-center py-20"
              x-transition:enter="transition ease-out duration-500"
              x-transition:enter-start="opacity-0 scale-95"
@@ -252,7 +252,8 @@
                 previousLeaderboard: [],
 
                 get maxScore() {
-                    return Math.max(...Object.values(this.state.totals), 1);
+                    if (this.state.leaderboard.length === 0) return 1;
+                    return Math.max(...this.state.leaderboard.map(item => item.total_score), 1);
                 },
 
                 init() {
@@ -266,14 +267,37 @@
                     
                     this.socket.onmessage = (event) => {
                         const message = JSON.parse(event.data);
-                        if (message.type === 'full_state' || message.type === 'team_added' || 
-                            message.type === 'event_added' || message.type === 'score_updated') {
-                            
+                        console.log('WebSocket message received:', message);
+                        
+                        if (message.type === 'initial_data' || message.type.includes('_')) {
                             const oldLeaderboard = [...this.state.leaderboard];
-                            this.state = message.data;
+                            
+                            // Convert the new API format to the old state format
+                            this.state = {
+                                teams: {},
+                                events: {},
+                                scores: {},
+                                totals: {},
+                                leaderboard: message.data.leaderboard || []
+                            };
+                            
+                            // Convert teams array to object format
+                            if (message.data.teams) {
+                                message.data.teams.forEach(team => {
+                                    this.state.teams[team.id] = team;
+                                    this.state.totals[team.name] = team.total_score || 0;
+                                });
+                            }
+                            
+                            // Convert events array to object format
+                            if (message.data.events) {
+                                message.data.events.forEach(event => {
+                                    this.state.events[event.id] = event;
+                                });
+                            }
                             
                             // Check for leaderboard changes and trigger confetti
-                            if (message.type === 'score_updated' && this.state.leaderboard.length > 0) {
+                            if (message.type.includes('score_updated') && this.state.leaderboard.length > 0) {
                                 this.checkForLeaderboardChange(oldLeaderboard);
                             }
                         }
@@ -286,10 +310,35 @@
 
                 async fetchState() {
                     try {
-                        const response = await fetch('/api/state');
-                        this.state = await response.json();
+                        const response = await fetch('/api/scoreboard');
+                        const data = await response.json();
+                        
+                        // Convert the new API format to the old state format
+                        this.state = {
+                            teams: {},
+                            events: {},
+                            scores: {},
+                            totals: {},
+                            leaderboard: data.leaderboard || []
+                        };
+                        
+                        // Convert teams array to object format
+                        if (data.teams) {
+                            data.teams.forEach(team => {
+                                this.state.teams[team.id] = team;
+                                this.state.totals[team.name] = team.total_score || 0;
+                            });
+                        }
+                        
+                        // Convert events array to object format
+                        if (data.events) {
+                            data.events.forEach(event => {
+                                this.state.events[event.id] = event;
+                            });
+                        }
+                        
                     } catch (error) {
-                        console.error('Failed to fetch state:', error);
+                        console.error('Error fetching state:', error);
                     }
                 },
 
